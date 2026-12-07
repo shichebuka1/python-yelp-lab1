@@ -510,6 +510,78 @@ def _write_features_md(
     FEATURES_MD_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+# Список из 7 исходных полей, которые приходят в POST /predict и вводятся в окне Tkinter
+API_RAW_FIELDS = [
+    "state",
+    "business_stars",
+    "stars",
+    "useful",
+    "is_open",
+    "date",
+    "text",
+]
+
+
+def build_api_features(
+    df: pd.DataFrame,
+    state_counts: dict[str, int] | None = None,
+) -> pd.DataFrame:
+    """
+    Строит таблицу признаков для API-модели из 7 исходных полей записи.
+    Используется и при обучении в src/models.py, и при прогнозе в src/api/service.py,
+    чтобы признаки считались абсолютно одинаково.
+    """
+    feat = pd.DataFrame(index=df.index)
+
+    # 1. Исходные числовые поля
+    feat["stars"] = df["stars"].astype("int8")
+    feat["useful"] = df["useful"].astype("int32")
+    feat["business_stars"] = df["business_stars"].astype("float32")
+    feat["is_open"] = df["is_open"].astype("int8")
+
+    # 2. Признаки из даты
+    dt = pd.to_datetime(df["date"])
+    feat["year"] = dt.dt.year.astype("int16")
+    feat["month"] = dt.dt.month.astype("int8")
+    feat["quarter"] = dt.dt.quarter.astype("int8")
+    feat["dayofweek"] = dt.dt.dayofweek.astype("int8")
+    feat["is_weekend"] = (dt.dt.dayofweek >= 5).astype("int8")
+
+    # 3. Категория группы (штат) и агрегат по группе из витрины
+    state_series = df["state"].astype(str)
+    feat["state"] = state_series
+    if state_counts is None:
+        # При обучении считаем число записей по штатам на входном наборе
+        counts_map = state_series.value_counts().to_dict()
+    else:
+        counts_map = state_counts
+    default_cnt = int(np.median(list(counts_map.values()))) if counts_map else 0
+    feat["state_records_count"] = (
+        state_series.map(counts_map).fillna(default_cnt).astype("int32")
+    )
+
+    # 4. Признаки из текста отзыва
+    txt = df["text"].fillna("").astype(str)
+    txt_lower = txt.str.lower()
+    text_len = txt.str.len().astype("int32")
+    word_count = txt.str.split().str.len().astype("int32")
+
+    feat["text_len"] = text_len
+    feat["word_count"] = word_count
+    feat["avg_word_len"] = (text_len / (word_count + 1)).astype("float32")
+    feat["excl_count"] = txt.str.count("!").astype("int16")
+    feat["upper_ratio"] = (txt.str.count(r"[A-Z]") / (text_len + 1)).astype("float32")
+    feat["money_count"] = txt.str.count(MONEY_RE).astype("int16")
+    feat["time_count"] = txt.str.count(TIME_RE).astype("int16")
+
+    for kw in ["food", "service", "great", "wait", "recommend"]:
+        feat[f"has_{kw}"] = txt_lower.str.contains(rf"\b{kw}\b", regex=True).astype(
+            "int8"
+        )
+
+    return feat
+
+
 if __name__ == "__main__":
     print(f"Чтение {CLEAN_DATA_PATH} ...")
     df_clean = pd.read_parquet(CLEAN_DATA_PATH)

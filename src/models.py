@@ -25,7 +25,8 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.tree import DecisionTreeClassifier
 
-from src.features import FEATURES_PATH
+from src.config import CLEAN_DATA_PATH
+from src.features import FEATURES_PATH, build_api_features
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 MODELS_DIR = PROJECT_ROOT / "models"
@@ -300,6 +301,63 @@ def overfitting_experiment(
             }
         )
     return pd.DataFrame(rows)
+
+
+def train_api_regressor(
+    sample_size: int = 40_000, seed: int = 42, save: bool = True
+) -> dict:
+    """
+    ЛР № 4 (Шаг 3): Обучает облегчённую регрессионную модель на 7 исходных полях,
+    которые пользователь вводит в окне Tkinter.
+    Сохраняет модель в models/api_regressor.joblib и возвращает её метрики.
+    """
+    df_clean = pd.read_parquet(CLEAN_DATA_PATH)
+    df_mart = pd.read_parquet(FEATURES_PATH)
+
+    # Берём реальное число записей по штатам из полной витрины (как это сделает сервис)
+    state_counts = (
+        df_mart.groupby("state", observed=True)["state_records_count"]
+        .first()
+        .astype(int)
+        .to_dict()
+    )
+
+    if len(df_clean) > sample_size:
+        df_clean = df_clean.sample(n=sample_size, random_state=seed).reset_index(
+            drop=True
+        )
+
+    # Строим признаки той же функцией build_api_features, что и в сервисе
+    X = build_api_features(df_clean, state_counts=state_counts)
+    y = df_clean["review_count"].astype("float64")
+
+    cat_cols = ["state"]
+    num_cols = [c for c in X.columns if c != "state"]
+
+    X_train, X_test, y_train, y_test = train_test_split(
+        X, y, test_size=0.2, random_state=seed
+    )
+
+    pipe = Pipeline(
+        [
+            ("prep", make_preprocessor(num_cols, cat_cols)),
+            ("model", HistGradientBoostingRegressor(max_depth=8, random_state=seed)),
+        ]
+    )
+    pipe.fit(X_train, y_train)
+    pred = pipe.predict(X_test)
+
+    metrics = {
+        "MAE": round(float(mean_absolute_error(y_test, pred)), 2),
+        "RMSE": round(float(root_mean_squared_error(y_test, pred)), 2),
+        "R2": round(float(r2_score(y_test, pred)), 4),
+    }
+
+    if save:
+        MODELS_DIR.mkdir(parents=True, exist_ok=True)
+        joblib.dump(pipe, MODELS_DIR / "api_regressor.joblib")
+
+    return metrics
 
 
 if __name__ == "__main__":
