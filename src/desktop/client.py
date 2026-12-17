@@ -62,3 +62,6 @@ class ApiClient:
 
     def predict(self, payload: dict[str, Any]) -> dict[str, Any]:
         return self._request("POST", "/predict", json=payload)
+
+    def predict_timeline(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return self._request("POST", "/predict/timeline", json=payload)

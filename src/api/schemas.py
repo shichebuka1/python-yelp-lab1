@@ -43,3 +43,14 @@ class PredictIn(BaseModel):
 class PredictOut(BaseModel):
     prediction: float
     model_version: str
+
+
+class TimelinePointOut(BaseModel):
+    period: str
+    prediction: float
+
+
+class TimelinePredictOut(BaseModel):
+    year: int
+    model_version: str
+    points: list[TimelinePointOut]

@@ -12,6 +12,8 @@ from src.api.schemas import (
     HealthOut,
     PredictIn,
     PredictOut,
+    TimelinePointOut,
+    TimelinePredictOut,
 )
 from src.features import build_api_features
 
@@ -116,4 +118,32 @@ def predict(item: PredictIn) -> PredictOut:
     return PredictOut(
         prediction=round(max(0.0, raw_pred), 2),
         model_version=_state.model_version,
+    )
+
+
+def predict_timeline(item: PredictIn) -> TimelinePredictOut:
+    """Строит 12 прогнозов review_count по месяцам выбранного года для визуальной аналитики."""
+    base = item.model_dump()
+    year = int(pd.to_datetime(base["date"]).year)
+
+    rows = []
+    periods = []
+    for month in range(1, 13):
+        row = dict(base)
+        row["date"] = f"{year}-{month:02d}-15"
+        rows.append(row)
+        periods.append(f"{year}-{month:02d}")
+
+    df_rows = pd.DataFrame(rows)
+    X = build_api_features(df_rows, state_counts=_state.state_counts)
+    preds = _state.model.predict(X)
+
+    points = [
+        TimelinePointOut(period=per, prediction=round(max(0.0, float(val)), 2))
+        for per, val in zip(periods, preds)
+    ]
+    return TimelinePredictOut(
+        year=year,
+        model_version=_state.model_version,
+        points=points,
     )

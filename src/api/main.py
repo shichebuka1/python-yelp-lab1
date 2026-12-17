@@ -11,6 +11,7 @@ from src.api.schemas import (
     HealthOut,
     PredictIn,
     PredictOut,
+    TimelinePredictOut,
 )
 
 logging.basicConfig(
@@ -77,3 +78,13 @@ def predict(item: PredictIn):
             detail="Модель не загружена, см. README, раздел «Данные»",
         )
     return service.predict(item)
+
+
+@app.post("/predict/timeline", response_model=TimelinePredictOut)
+def predict_timeline(item: PredictIn):
+    if not service.model_ready():
+        raise HTTPException(
+            status_code=503,
+            detail="Модель не загружена, см. README, раздел «Данные»",
+        )
+    return service.predict_timeline(item)
